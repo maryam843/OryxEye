@@ -5,6 +5,13 @@ An AI-powered educational web app where children upload photos of animals and pl
 **Tech Stack:** React · Node.js · Python · Flask · Groq AI · TensorFlow · MongoDB Atlas · NLP (natural)
 
 ---
+
+## Demo
+
+https://github.com/user-attachments/assets/cce89f31-f2a6-4b43-a8f5-06fc7133764f
+
+---
+
 ## About OryxEye
 
 OryxEye is an AI-powered nature explorer for kids aged 6–12. Children upload photos of animals or plants, get instant AI identification, learn through a chatbot, play quizzes, and track their discoveries in a personal journal. Each identified species comes with fun facts and an interactive quiz, helping children learn about the animal or plant they discovered in an engaging and age-appropriate way.
@@ -18,13 +25,18 @@ Built for DSAI4201 - using EfficientNetV2S fine-tuned on 90 animal classes (94.4
 - Guess the Nature game (NLP matching)
 - Personal discovery journal
 - Progress tracking & badges
+
 ---
+## Slides
+[View the presentation on Canva](https://canva.link/msacydp19vfi82e)
+
+
 ## Team
 
 **Submitted by:**
-- Amina Baziz - 60300593
-- Maryam Mahaboob - 60301005
-- Umm Kulsoom - 60301986
+- Amina Baziz
+- Maryam Mahaboob
+- Umm Kulsoom
 
 ---
 
