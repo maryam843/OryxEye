@@ -18,10 +18,11 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      # CRA turns lint warnings into errors when CI=true; the code has 3 existing hook warnings.
+      # CRA turns lint warnings into errors when CI=true; the code has 3 existing lint warnings.
       - run: npm run build
         env:
           CI: false
+      - run: npm test -- --watchAll=false
 
   server:
     runs-on: ubuntu-latest
@@ -37,6 +38,8 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
       - run: node --check server.js
+      # Route tests with an in-memory MongoDB and a mocked Groq API (no keys needed).
+      - run: npm test
 
   model-api:
     runs-on: ubuntu-latest
@@ -45,5 +48,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m py_compile CNN/app.py
+      # Loads the four model files and classifies sample photos bundled with scikit-image and scikit-learn.
+      - run: python -m pytest CNN/tests -q
