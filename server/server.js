@@ -54,7 +54,9 @@ const QuizResult = mongoose.model("QuizResult", quizResultSchema);
 // ── GROQ SETUP ────────────────────────────────────────────────
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
 const GROQ_URL     = "https://api.groq.com/openai/v1/chat/completions";
-const MODEL        = "llama-3.3-70b-versatile";
+// llama-3.3-70b-versatile was shut down by Groq on 2026-08-16; openai/gpt-oss-120b
+// is the replacement Groq lists. Set GROQ_MODEL in .env to use another model.
+const MODEL        = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 
 async function askGroq(systemPrompt, userPrompt) {
   const response = await fetch(GROQ_URL, {
@@ -331,11 +333,13 @@ Exactly this structure:
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${GROQ_API_KEY}` },
       body: JSON.stringify({
-        model: MODEL, temperature: 0.6, max_tokens: 300,
+        // gpt-oss is a reasoning model: 300 tokens ran out before the JSON answer.
+        model: MODEL, temperature: 0.6, max_tokens: 1000,
         messages: [{ role: "system", content: ORYX_PERSONA }, { role: "user", content: userPrompt }]
       })
     });
     const data = await response.json();
+    if (!response.ok) throw new Error(data.error?.message || "Groq API error");
     let text = data.choices[0].message.content.trim();
     const parsed = safeParseLLMJson(text);
     res.json(parsed);
