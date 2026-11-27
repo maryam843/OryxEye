@@ -31,6 +31,11 @@ export default function DiscoverPage({ loggedInUser, saveResult, showToast }) {
       formData.append("image", selectedImage);
       const classifyRes  = await fetch("http://localhost:4000/classify", { method: "POST", body: formData });
       const classifyData = await classifyRes.json();
+      if (classifyData.type === "unknown") {
+        // Not an error: the model is not sure what the photo shows.
+        showToast(classifyData.message || "Hmm, I'm not sure what this is!", "error");
+        return;
+      }
       if (!classifyData.results) throw new Error("Classification failed");
 
       const topResult = classifyData.results[0];
