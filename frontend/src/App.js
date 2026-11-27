@@ -11,6 +11,10 @@ import GuessPage    from "./pages/GuessPage";
 import JournalPage  from "./pages/JournalPage";
 import DashboardPage from "./pages/DashboardPage";
 
+// The server issues a signed token at login; send it with every request that
+// reads or writes the user's data.
+const authHeaders = (user) => (user?.token ? { Authorization: `Bearer ${user.token}` } : {});
+
 export default function App() {
   const [view,         setView]         = useState("landing");
   const [appView,      setAppView]      = useState(() => localStorage.getItem("oryxeye_view") || "dashboard");
@@ -29,11 +33,16 @@ export default function App() {
     const saved = localStorage.getItem("oryxeye_user");
     if (saved) {
       const user = JSON.parse(saved);
+      if (!user.token) {
+        // Saved before logins issued tokens: ask the user to log in again.
+        localStorage.removeItem("oryxeye_user");
+        return;
+      }
       setLoggedInUser(user);
       setView("app");
       // Load progress immediately
       setDashLoading(true);
-      fetch(`http://localhost:4000/progress/${user.username}`)
+      fetch(`http://localhost:4000/progress/${user.username}`, { headers: authHeaders(user) })
         .then(r => r.json())
         .then(data => {
           setJournal(data.discoveries || []);
@@ -65,7 +74,8 @@ export default function App() {
     if (!loggedInUser) return;
     setDashLoading(true);
     try {
-      const res  = await fetch(`http://localhost:4000/progress/${loggedInUser.username}`);
+      const res  = await fetch(`http://localhost:4000/progress/${loggedInUser.username}`, { headers: authHeaders(loggedInUser) });
+      if (res.status === 401) { handleLogout(); showToast("Please log in again", "error"); return; }
       const data = await res.json();
       setJournal(data.discoveries || []);
       setDashData(data);
@@ -81,8 +91,8 @@ export default function App() {
     try {
       await fetch("http://localhost:4000/save-result", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: loggedInUser.username, speciesName, category, emoji, quizScore, totalQuestions }),
+        headers: { "Content-Type": "application/json", ...authHeaders(loggedInUser) },
+        body: JSON.stringify({ speciesName, category, emoji, quizScore, totalQuestions }),
       });
       await loadProgress();
     } catch (err) { console.error("Save error:", err); }
@@ -98,9 +108,10 @@ export default function App() {
         body: JSON.stringify({ username, password }),
       });
       const data = await res.json();
-      if (data.user) {
-        setLoggedInUser(data.user);
-        localStorage.setItem("oryxeye_user", JSON.stringify(data.user));
+      if (data.user && data.token) {
+        const user = { ...data.user, token: data.token };
+        setLoggedInUser(user);
+        localStorage.setItem("oryxeye_user", JSON.stringify(user));
         setView("app");
         showToast(`Welcome, ${data.user.username}! 🌿`, "success");
       } else {
@@ -266,7 +277,7 @@ export default function App() {
         {appView === "dashboard" && <DashboardPage dashData={dashData} dashLoading={dashLoading} />}
         {appView === "upload"    && <DiscoverPage  loggedInUser={loggedInUser} saveResult={saveResult} showToast={showToast} />}
         {appView === "chatbot"   && <ChatbotPage   />}
-        {appView === "daily"     && <DailyPage loggedInUser={loggedInUser?.username} saveResult={saveResult} showToast={showToast} />}
+        {appView === "daily"     && <DailyPage loggedInUser={loggedInUser?.username} token={loggedInUser?.token} saveResult={saveResult} showToast={showToast} />}
         {appView === "guess"     && <GuessPage     showToast={showToast} />}
         {appView === "journal"   && <JournalPage   journal={journal} />}
       </div>

@@ -17,6 +17,7 @@
     "dotenv": "^17.3.1",
     "express": "^5.2.1",
     "form-data": "^4.0.5",
+    "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.9.2",
     "multer": "^2.1.1",
     "natural": "^5.2.4"

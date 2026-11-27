@@ -3,6 +3,11 @@ const express  = require("express");
 const cors     = require("cors");
 const mongoose = require("mongoose");
 const bcrypt   = require("bcrypt");
+const jwt      = require("jsonwebtoken");
+
+// Strip MongoDB query operators such as {"$ne": null} from user input, so a
+// request body cannot change what a query matches (this was a login bypass).
+mongoose.set("sanitizeFilter", true);
 
 const app = express();
 app.use(cors());
@@ -135,7 +140,29 @@ const EDUCATOR_SYSTEM = "You are a fun nature guide for kids aged 6-12. Use simp
 // ═══════════════════════════════════════════════════════════════
 // AUTH
 // ═══════════════════════════════════════════════════════════════
-const BCRYPT_ROUNDS = 10;
+const BCRYPT_ROUNDS  = 10;
+const TOKEN_LIFETIME = "7d";
+
+const isText = (value) => typeof value === "string" && value.length > 0;
+
+// Reads "Authorization: Bearer <token>" and returns the username in it, or null.
+function userFromToken(req) {
+  const header = req.headers.authorization || "";
+  const token  = header.startsWith("Bearer ") ? header.slice(7) : null;
+  if (!token) return null;
+  try {
+    return jwt.verify(token, process.env.JWT_SECRET).sub;
+  } catch {
+    return null;
+  }
+}
+
+function requireAuth(req, res, next) {
+  const username = userFromToken(req);
+  if (!username) return res.status(401).json({ error: "Please log in again" });
+  req.username = username;
+  next();
+}
 
 // Accounts made before passwords were hashed still hold the plain password.
 // They can log in once with it, and it is then replaced by a bcrypt hash.
@@ -149,7 +176,7 @@ async function checkPassword(user, password) {
 
 app.post("/signup", async (req, res) => {
   const { username, email, password } = req.body;
-  if (!username || !password || !email)
+  if (!isText(username) || !isText(password) || !isText(email))
     return res.status(400).json({ error: "Missing fields" });
   try {
     const exists = await User.findOne({ username });
@@ -164,11 +191,14 @@ app.post("/signup", async (req, res) => {
 
 app.post("/login", async (req, res) => {
   const { username, password } = req.body;
+  if (!isText(username) || !isText(password))
+    return res.status(400).json({ error: "Missing fields" });
   try {
     const user = await User.findOne({ username });
     if (!user || !(await checkPassword(user, password)))
       return res.status(401).json({ error: "Wrong username or password" });
-    res.json({ user: { username: user.username, email: user.email } });
+    const token = jwt.sign({ sub: user.username }, process.env.JWT_SECRET, { expiresIn: TOKEN_LIFETIME });
+    res.json({ user: { username: user.username, email: user.email }, token });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -177,9 +207,9 @@ app.post("/login", async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 // SAVE RESULT
 // ═══════════════════════════════════════════════════════════════
-app.post("/save-result", async (req, res) => {
-  const { username, speciesName, category, emoji, quizScore, totalQuestions } = req.body;
-  if (!username) return res.status(400).json({ error: "No username" });
+app.post("/save-result", requireAuth, async (req, res) => {
+  const username = req.username;
+  const { speciesName, category, emoji, quizScore, totalQuestions } = req.body;
   try {
     await Discovery.create({
       username, name: speciesName, category,
@@ -209,8 +239,9 @@ app.post("/save-result", async (req, res) => {
 // ═══════════════════════════════════════════════════════════════
 // PROGRESS / DASHBOARD
 // ═══════════════════════════════════════════════════════════════
-app.get("/progress/:username", async (req, res) => {
+app.get("/progress/:username", requireAuth, async (req, res) => {
   const { username } = req.params;
+  if (username !== req.username) return res.status(403).json({ error: "Not your progress" });
   try {
     const user        = await User.findOne({ username });
     const discoveries = await Discovery.find({ username }).sort({ createdAt: -1 });
@@ -270,7 +301,8 @@ app.post("/chat", async (req, res) => {
 // 2. DAILY CHALLENGE
 // ═══════════════════════════════════════════════════════════════
 app.get("/daily", async (req, res) => {
-  const { username } = req.query;
+  // Logged-in users get questions about their past discoveries too.
+  const username = userFromToken(req);
   const animalCats = ["mammal","bird","insect","reptile","fish","amphibian","marine creature","arachnid","crustacean","marsupial"];
   const plantCats  = ["flowering plant","fruit tree","tropical plant","desert plant","aquatic plant","herb","shrub","vine"];
 
@@ -509,6 +541,10 @@ app.post("/classify", upload.single("image"), async (req, res) => {
 const PORT = 4000;
 
 function startServer() {
+  if (!process.env.JWT_SECRET) {
+    console.error("Set JWT_SECRET in server/.env (any long random string) before starting the server.");
+    process.exit(1);
+  }
   mongoose.connect(process.env.MONGODB_URI)
     .then(() => console.log(" MongoDB connected!"))
     .catch(err => console.error("MongoDB error:", err.message));
