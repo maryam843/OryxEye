@@ -68,7 +68,7 @@ export default function App() {
       loadProgress();
     }
     // eslint-disable-next-line
-  }, [appView]);
+  }, [appView, loggedInUser]);  // also reload right after login, not only on a tab change
 
   const loadProgress = async () => {
     if (!loggedInUser) return;
