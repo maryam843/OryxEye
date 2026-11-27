@@ -10,9 +10,8 @@ app.use(express.json());
 // ═══════════════════════════════════════════════════════════════
 // MONGODB CONNECTION
 // ═══════════════════════════════════════════════════════════════
-mongoose.connect(process.env.MONGODB_URI)
-  .then(() => console.log(" MongoDB connected!"))
-  .catch(err => console.error("MongoDB error:", err.message));
+// The connection is opened in startServer() at the bottom of this file, so the
+// tests can import the app and use their own in-memory database.
 
 // ── SCHEMAS ──────────────────────────────────────────────────
 const userSchema = new mongoose.Schema({
@@ -489,4 +488,14 @@ app.post("/classify", upload.single("image"), async (req, res) => {
 });
 
 const PORT = 4000;
-app.listen(PORT, () => console.log(`🐾 ORYXEYE server running on http://localhost:${PORT}`));
+
+function startServer() {
+  mongoose.connect(process.env.MONGODB_URI)
+    .then(() => console.log(" MongoDB connected!"))
+    .catch(err => console.error("MongoDB error:", err.message));
+  app.listen(PORT, () => console.log(`🐾 ORYXEYE server running on http://localhost:${PORT}`));
+}
+
+if (require.main === module) startServer();
+
+module.exports = { app, safeParseLLMJson };
