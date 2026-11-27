@@ -1,31 +1,31 @@
 import Toast from "../components/Toast";
 
 const ROW1 = [
-  "/images/602bdaaf55329_09886vjaime51__700.jpg",
-  "/images/0974c39efd3c7ab0af7e7357c53e5ff7.jpg",
-  "/images/2019_06_25_75103_1561445774._large.jpg",
-  "/images/37476_shutterstock_2162688861.avif",
-  "/images/700138b422fb6a43e211eb4e4bae3f87.jpg",
-  "/images/a-colorful-beetle-sits-on-a-green-leaf-with-water-droplets-photo.jpg",
-  "/images/bumble-bee-2361336_1920.jpg",
-  "/images/closeup-macro-capture-ladybug-resting-260nw-2704727471.webp",
-  "/images/cutest-cat-breeds-ragamuffin-663a8c5191d6e.avif",
-  "/images/cutest-rabbit-breeds.webp",
-  "/images/file-20250202-15-hczlk8.avif",
+  "/images/animal-01-lion.svg",
+  "/images/plant-01-cactus.svg",
+  "/images/animal-02-bee.svg",
+  "/images/plant-02-sunflower.svg",
+  "/images/animal-03-ladybug.svg",
+  "/images/plant-03-fern.svg",
+  "/images/animal-04-cat.svg",
+  "/images/plant-04-tulip.svg",
+  "/images/animal-05-rabbit.svg",
+  "/images/plant-05-palm.svg",
+  "/images/animal-06-beetle.svg",
 ];
 
 const ROW2 = [
-  "/images/FullSizeR_41_480x480.webp",
-  "/images/gettyimages-85120553.jpg",
-  "/images/images (1).jpg",
-  "/images/images (2).jpg",
-  "/images/images.jpg",
-  "/images/maxresdefault.jpg",
-  "/images/pascal-muller-wFUyCqW9tS4-unsplash-2.webp",
-  "/images/plumeria-for-sale.webp",
-  "/images/queen-ant.avif",
-  "/images/tearfund-footsteps-115-the-importance-of-insects-banner-image-1.webp",
-  "/images/various-sedum_0-c45a220f449b42be9397b90db26d4ac7.jpg",
+  "/images/plant-06-succulent.svg",
+  "/images/animal-07-fox.svg",
+  "/images/plant-07-rose.svg",
+  "/images/animal-08-ant.svg",
+  "/images/plant-08-oak.svg",
+  "/images/animal-09-butterfly.svg",
+  "/images/plant-09-lotus.svg",
+  "/images/animal-10-turtle.svg",
+  "/images/plant-10-plumeria.svg",
+  "/images/animal-11-owl.svg",
+  "/images/plant-11-moss.svg",
 ];
 
 export default function LandingPage({ toast, setView }) {
