@@ -211,6 +211,10 @@ app.post("/save-result", requireAuth, async (req, res) => {
   const username = req.username;
   const { speciesName, category, emoji, quizScore, totalQuestions } = req.body;
   try {
+    // Look the user up first, so nothing is written for an account that does not exist.
+    const user = await User.findOne({ username });
+    if (!user) return res.status(404).json({ error: "User not found" });
+
     await Discovery.create({
       username, name: speciesName, category,
       emoji: emoji || "🐾",
@@ -218,7 +222,6 @@ app.post("/save-result", requireAuth, async (req, res) => {
     });
     await QuizResult.create({ username, category, score: quizScore, total: totalQuestions });
 
-    const user      = await User.findOne({ username });
     const today     = new Date().toDateString();
     const yesterday = new Date(Date.now() - 86400000).toDateString();
     if (user.streak.lastDate === today) {
