@@ -2,6 +2,7 @@ require("dotenv").config();
 const express  = require("express");
 const cors     = require("cors");
 const mongoose = require("mongoose");
+const bcrypt   = require("bcrypt");
 
 const app = express();
 app.use(cors());
@@ -134,6 +135,18 @@ const EDUCATOR_SYSTEM = "You are a fun nature guide for kids aged 6-12. Use simp
 // ═══════════════════════════════════════════════════════════════
 // AUTH
 // ═══════════════════════════════════════════════════════════════
+const BCRYPT_ROUNDS = 10;
+
+// Accounts made before passwords were hashed still hold the plain password.
+// They can log in once with it, and it is then replaced by a bcrypt hash.
+async function checkPassword(user, password) {
+  if (user.password.startsWith("$2")) return bcrypt.compare(password, user.password);
+  if (user.password !== password) return false;
+  user.password = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  await user.save();
+  return true;
+}
+
 app.post("/signup", async (req, res) => {
   const { username, email, password } = req.body;
   if (!username || !password || !email)
@@ -141,7 +154,8 @@ app.post("/signup", async (req, res) => {
   try {
     const exists = await User.findOne({ username });
     if (exists) return res.status(400).json({ error: "Username already taken" });
-    await User.create({ username, email, password });
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    await User.create({ username, email, password: passwordHash });
     res.json({ message: `Account created! Welcome, ${username} 🐾` });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -151,8 +165,9 @@ app.post("/signup", async (req, res) => {
 app.post("/login", async (req, res) => {
   const { username, password } = req.body;
   try {
-    const user = await User.findOne({ username, password });
-    if (!user) return res.status(401).json({ error: "Wrong username or password" });
+    const user = await User.findOne({ username });
+    if (!user || !(await checkPassword(user, password)))
+      return res.status(401).json({ error: "Wrong username or password" });
     res.json({ user: { username: user.username, email: user.email } });
   } catch (err) {
     res.status(500).json({ error: err.message });
