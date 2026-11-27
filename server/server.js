@@ -119,6 +119,31 @@ function safeParseLLMJson(raw) {
   }
 }
 
+// ── QUIZ CLEAN-UP ─────────────────────────────────────────────
+// The quiz screen marks an answer right only when it equals one of the options.
+// Models often answer with just the letter ("B") while the options read
+// "B) Meat", so map the answer onto the option text and drop questions whose
+// answer matches no option.
+const LETTER_PREFIX = /^\s*[A-D]\s*[).:-]\s*/i;
+
+function normalizeQuiz(quiz) {
+  return quiz.map(q => {
+    if (!q || typeof q.question !== "string" || !Array.isArray(q.options) || typeof q.answer !== "string") return null;
+    const options = q.options.map(String);
+    const answer  = q.answer.trim();
+    if (options.includes(answer)) return { ...q, options, answer };
+
+    const letter = answer.match(/^([A-D])\s*[).:-]?$/i);
+    if (letter) {
+      const option = options["ABCD".indexOf(letter[1].toUpperCase())];
+      return option ? { ...q, options, answer: option } : null;
+    }
+    const bare  = (text) => text.replace(LETTER_PREFIX, "").trim().toLowerCase();
+    const match = options.find(o => bare(o) === bare(answer));
+    return match ? { ...q, options, answer: match } : null;
+  }).filter(Boolean);
+}
+
 // ── ORYX PERSONA ─────────────────────────────────────────────
 const ORYX_PERSONA = `
 You are Oryx, a friendly and enthusiastic nature guide for kids aged 6-10.
@@ -339,7 +364,7 @@ ${excludeList}
 You MUST return ONLY a raw JSON object. No markdown, no backticks, no explanation, no extra text before or after.
 ${hasPast ? `The kid has previously learned about: ${pastList}. Mix 2 quiz questions about those past creatures and 3 about the new creature.` : "Generate 5 quiz questions about the new creature."}
 Exactly this structure:
-{"creature":"name","category":"${type}","emoji":"one emoji","lesson":"3 fun sentences for kids about this ${type}","funFact":"one fun fact","habitat":"where it lives or grows in 3-5 words","quiz":[{"question":"q1","options":["A","B","C","D"],"answer":"correct"},{"question":"q2","options":["A","B","C","D"],"answer":"correct"},{"question":"q3","options":["A","B","C","D"],"answer":"correct"},{"question":"q4","options":["A","B","C","D"],"answer":"correct"},{"question":"q5","options":["A","B","C","D"],"answer":"correct"}]}`;
+{"creature":"name","category":"${type}","emoji":"one emoji","lesson":"3 fun sentences for kids about this ${type}","funFact":"one fun fact","habitat":"where it lives or grows in 3-5 words","quiz":[{"question":"q1","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q2","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q3","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q4","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q5","options":["A","B","C","D"],"answer":"exact text of the correct option"}]}`;
 
     let text = await askGroq(ORYX_PERSONA, userPrompt);
     const parsed = safeParseLLMJson(text);
@@ -348,8 +373,8 @@ Exactly this structure:
     if (!parsed.quiz || !Array.isArray(parsed.quiz) || parsed.quiz.length === 0) {
       throw new Error("LLM response missing valid quiz array");
     }
-    // Ensure every quiz item has required fields
-    parsed.quiz = parsed.quiz.filter(q => q.question && q.options && q.answer);
+    // Keep only questions whose answer is one of their options
+    parsed.quiz = normalizeQuiz(parsed.quiz);
     if (parsed.quiz.length === 0) {
       throw new Error("No valid quiz questions after filtering");
     }
@@ -415,19 +440,19 @@ const userPrompt = isPlant ? `
 Generate fun and educational plant information for kids aged 6-10 about: ${speciesName}
 You MUST return ONLY a raw JSON object. No markdown, no backticks, no explanation.
 Exactly this structure:
-{"speciesName":"${speciesName}","lesson":"3 sentences — what this plant looks like, how it grows, and one cool thing it does in nature","funFact":"one wow-worthy fact that would surprise a kid","habitat":"where it naturally grows in 5-7 words","diet":"what it needs to survive e.g. sunlight, water, minerals","region":"where it originally comes from in 5-7 words","type":"simple plant type e.g. fruit tree, flowering herb, tropical shrub","quiz":[{"question":"fun educational q1","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q2","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q3","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q4","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q5","options":["A","B","C","D"],"answer":"correct"}]}`
+{"speciesName":"${speciesName}","lesson":"3 sentences — what this plant looks like, how it grows, and one cool thing it does in nature","funFact":"one wow-worthy fact that would surprise a kid","habitat":"where it naturally grows in 5-7 words","diet":"what it needs to survive e.g. sunlight, water, minerals","region":"where it originally comes from in 5-7 words","type":"simple plant type e.g. fruit tree, flowering herb, tropical shrub","quiz":[{"question":"fun educational q1","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q2","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q3","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q4","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q5","options":["A","B","C","D"],"answer":"exact text of the correct option"}]}`
 
   : isAnimal ? `
 Generate fun and educational animal information for kids aged 6-10 about: ${speciesName}
 You MUST return ONLY a raw JSON object. No markdown, no backticks, no explanation.
 Exactly this structure:
-{"speciesName":"${speciesName}","lesson":"3 sentences — what this animal looks like, how it behaves, and one cool thing about how it survives","funFact":"one wow-worthy fact that would surprise a kid","habitat":"specific ecosystem in 5-7 words","diet":"what it eats in 5-7 words","region":"where it lives in 5-7 words","type":"animal type e.g. apex predator, migratory bird, nocturnal mammal","quiz":[{"question":"fun educational q1","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q2","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q3","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q4","options":["A","B","C","D"],"answer":"correct"},{"question":"fun educational q5","options":["A","B","C","D"],"answer":"correct"}]}`
+{"speciesName":"${speciesName}","lesson":"3 sentences — what this animal looks like, how it behaves, and one cool thing about how it survives","funFact":"one wow-worthy fact that would surprise a kid","habitat":"specific ecosystem in 5-7 words","diet":"what it eats in 5-7 words","region":"where it lives in 5-7 words","type":"animal type e.g. apex predator, migratory bird, nocturnal mammal","quiz":[{"question":"fun educational q1","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q2","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q3","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q4","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"fun educational q5","options":["A","B","C","D"],"answer":"exact text of the correct option"}]}`
 
   : `
 Generate a fun quiz for kids about: ${speciesName} (${category || "wildlife"})
 You MUST return ONLY a raw JSON object. No markdown, no backticks, no explanation.
 Exactly this structure:
-{"speciesName":"${speciesName}","lesson":"3 fun sentences","funFact":"one fun fact","habitat":"3-5 words","diet":"3-5 words","region":"3-5 words","type":"mammal/bird/reptile/fish/insect","quiz":[{"question":"q1","options":["A","B","C","D"],"answer":"correct"},{"question":"q2","options":["A","B","C","D"],"answer":"correct"},{"question":"q3","options":["A","B","C","D"],"answer":"correct"},{"question":"q4","options":["A","B","C","D"],"answer":"correct"},{"question":"q5","options":["A","B","C","D"],"answer":"correct"}]}`;
+{"speciesName":"${speciesName}","lesson":"3 fun sentences","funFact":"one fun fact","habitat":"3-5 words","diet":"3-5 words","region":"3-5 words","type":"mammal/bird/reptile/fish/insect","quiz":[{"question":"q1","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q2","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q3","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q4","options":["A","B","C","D"],"answer":"exact text of the correct option"},{"question":"q5","options":["A","B","C","D"],"answer":"exact text of the correct option"}]}`;
   try {
     let text = await askGroq(systemPrompt, userPrompt);
     const parsed = safeParseLLMJson(text);
@@ -436,7 +461,7 @@ Exactly this structure:
     if (!parsed.quiz || !Array.isArray(parsed.quiz) || parsed.quiz.length === 0) {
       throw new Error("LLM response missing valid quiz array");
     }
-    parsed.quiz = parsed.quiz.filter(q => q.question && q.options && q.answer);
+    parsed.quiz = normalizeQuiz(parsed.quiz);
     if (parsed.quiz.length === 0) {
       throw new Error("No valid quiz questions after filtering");
     }
@@ -556,4 +581,4 @@ function startServer() {
 
 if (require.main === module) startServer();
 
-module.exports = { app, safeParseLLMJson };
+module.exports = { app, safeParseLLMJson, normalizeQuiz };
