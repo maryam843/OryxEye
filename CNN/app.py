@@ -32,6 +32,13 @@ with open('OryxEye_cartoon_prototypes.pkl', 'rb') as f:
 
 print("Animal models loaded!")
 
+# ── Routing thresholds for /classify ──────────────────────────
+# Picked by hand on a small set of sample photos (no held-out test set is in
+# the repo), so treat them as starting values.
+ANIMAL_MIN_CONFIDENCE = 50.0   # % from the 90-class animal model
+PLANT_MIN_CONFIDENCE  = 70.0   # % from the plant model
+PROTO_MIN_SIMILARITY  = 50.0   # cosine similarity x 100 for the prototype fallback
+
 # ── Helper: preprocess image ──────────────────────────────────
 def preprocess(file_bytes, size=224):
     img = Image.open(io.BytesIO(file_bytes)).convert('RGB').resize((size, size))
@@ -55,14 +62,11 @@ def predict_animal_fewshot(img_array):
         feat    = features.flatten()
         similarity = np.dot(feat, proto) / (np.linalg.norm(feat) * np.linalg.norm(proto) + 1e-8)
         scores[cls] = float(similarity)
-    # Softmax over ALL classes for meaningful confidence scores
-    all_names  = list(scores.keys())
-    all_scores = np.array(list(scores.values()))
-    exp_scores = np.exp(all_scores - all_scores.max())
-    softmax    = exp_scores / exp_scores.sum()
-
-    top3_idx = np.argsort(softmax)[::-1][:3]
-    return [{"name": all_names[i].capitalize(), "confidence": round(float(softmax[i]) * 100, 1)} for i in top3_idx]
+    # Report the raw cosine similarity (as a percentage) for the top 3 classes.
+    # A softmax over 90 cosine scores is almost flat (about 3% at most), so it
+    # could never pass a confidence threshold.
+    top3 = sorted(scores, key=scores.get, reverse=True)[:3]
+    return [{"name": c.capitalize(), "confidence": round(scores[c] * 100, 1)} for c in top3]
 
 # ── Helper: standard animal prediction ───────────────────────
 def predict_animal_standard(img_array):
@@ -104,35 +108,33 @@ def classify():
     img_224 = preprocess(file_bytes, size=224)
     img_384 = preprocess(file_bytes, size=384)
 
-    # Plant prediction first
     plant_preds = plant_model.predict(img_224, verbose=0)[0]
     plant_conf  = float(plant_preds.max()) * 100
+    animal_results = predict_animal_standard(img_384)
+    animal_conf    = animal_results[0]["confidence"]
+    print(f"Top animal: {animal_results[0]['name']} {animal_conf}% | plant conf: {plant_conf:.1f}%")
 
-    if plant_conf >= 70.0:
+    # 1. The 90-class animal model first: accept it when it is confident and
+    #    at least as confident as the plant model.
+    if animal_conf >= ANIMAL_MIN_CONFIDENCE and animal_conf >= plant_conf:
+        return jsonify({"type": "animal", "results": animal_results})
+
+    # 2. Then the plant model.
+    if plant_conf >= PLANT_MIN_CONFIDENCE:
         plant_top3    = plant_preds.argsort()[-3:][::-1]
         plant_results = [{"name": plant_classes[i].capitalize(), "confidence": round(float(plant_preds[i]) * 100, 1)} for i in plant_top3]
         return jsonify({"type": "plant", "results": plant_results})
 
-    # Plant not confident — try animal
-    cartoon = is_cartoon(img_224)
-    if cartoon:
-        animal_results = predict_animal_fewshot(img_384)
-    else:
-        animal_results = predict_animal_standard(img_384)
+    # 3. Fallback: few-shot prototypes (meant for cartoon images), using the raw
+    #    cosine similarity of the best class.
+    proto_results = predict_animal_fewshot(img_384)
+    if proto_results[0]["confidence"] >= PROTO_MIN_SIMILARITY:
+        return jsonify({"type": "animal", "results": proto_results})
 
-    # If animal confidence is also low → unknown
-    # Different thresholds: few-shot scores are tighter (normalized top-3)
-    print(f"Top animal: {animal_results[0]['name']} — {animal_results[0]['confidence']}%")
-    print(f"Plant conf: {plant_conf}%")
-    min_confidence = 38.0 if cartoon else 35.0
-
-    if animal_results[0]["confidence"] < min_confidence:
-        return jsonify({
-            "type": "unknown",
-            "message": "Hmm, I'm not sure what this is! Try uploading a clearer photo of a plant or animal 🌿🐾"
-        })
-
-    return jsonify({"type": "animal", "results": animal_results})
+    return jsonify({
+        "type": "unknown",
+        "message": "Hmm, I'm not sure what this is! Try uploading a clearer photo of a plant or animal 🌿🐾"
+    })
 
 # ── Health check ──────────────────────────────────────────────
 @app.route('/', methods=['GET'])
