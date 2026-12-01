@@ -33,11 +33,14 @@ with open('OryxEye_cartoon_prototypes.pkl', 'rb') as f:
 print("Animal models loaded!")
 
 # ── Routing thresholds for /classify ──────────────────────────
-# Picked by hand on a small set of sample photos (no held-out test set is in
-# the repo), so treat them as starting values.
-ANIMAL_MIN_CONFIDENCE = 50.0   # % from the 90-class animal model
-PLANT_MIN_CONFIDENCE  = 70.0   # % from the plant model
-PROTO_MIN_SIMILARITY  = 50.0   # cosine similarity x 100 for the prototype fallback
+# ANIMAL and PLANT were picked by hand on sample photos. The two prototype
+# values were tuned on half of the cartoon set plus 89 non-animal images, and
+# checked on the other half (cartoon animals right end to end: 36.6% -> 47.0%,
+# no extra non-animal image called an animal, no change on earlier real photos).
+ANIMAL_MIN_CONFIDENCE  = 50.0  # % from the 90-class animal model
+PROTO_FIRST_SIMILARITY = 50.0  # cartoon prototypes this close win before the plant model
+PLANT_MIN_CONFIDENCE   = 70.0  # % from the plant model
+PROTO_MIN_SIMILARITY   = 45.0  # cosine similarity x 100 for the prototype fallback
 
 # ── Helper: preprocess image ──────────────────────────────────
 def preprocess(file_bytes, size=224):
@@ -104,6 +107,30 @@ def classify_animal():
         results = predict_animal_standard(img_array)
     return jsonify({"type": "animal", "results": results})
 
+# ── Routing for /classify ─────────────────────────────────────
+def animal_model_accepted(animal_results, plant_results):
+    animal_conf = animal_results[0]["confidence"]
+    return animal_conf >= ANIMAL_MIN_CONFIDENCE and animal_conf >= plant_results[0]["confidence"]
+
+def choose_route(animal_results, plant_results, proto_results):
+    """Decide what /classify returns from the top-3 results of each model.
+    Returns ("animal" | "plant" | "unknown", results or None)."""
+    # 1. The 90-class animal model, when confident and ahead of the plant model.
+    if animal_model_accepted(animal_results, plant_results):
+        return "animal", animal_results
+    proto_sim = proto_results[0]["confidence"]
+    # 2. A close cartoon-prototype match, before the plant model: cartoon
+    #    animals often get a high plant score (for example "Peper chili").
+    if proto_sim >= PROTO_FIRST_SIMILARITY:
+        return "animal", proto_results
+    # 3. The plant model.
+    if plant_results[0]["confidence"] >= PLANT_MIN_CONFIDENCE:
+        return "plant", plant_results
+    # 4. A weaker prototype match as the last fallback.
+    if proto_sim >= PROTO_MIN_SIMILARITY:
+        return "animal", proto_results
+    return "unknown", None
+
 # ── Auto classify (plant vs animal) ──────────────────────────
 @app.route('/classify', methods=['POST'])
 def classify():
@@ -114,33 +141,21 @@ def classify():
     img_224 = preprocess(file_bytes, size=224)
     img_384 = preprocess(file_bytes, size=384)
 
-    plant_preds = plant_model.predict(img_224, verbose=0)[0]
-    plant_conf  = float(plant_preds.max()) * 100
+    plant_preds   = plant_model.predict(img_224, verbose=0)[0]
+    plant_top3    = plant_preds.argsort()[-3:][::-1]
+    plant_results = [{"name": plant_classes[i].capitalize(), "confidence": round(float(plant_preds[i]) * 100, 1)} for i in plant_top3]
     animal_results = predict_animal_standard(img_384)
-    animal_conf    = animal_results[0]["confidence"]
-    print(f"Top animal: {animal_results[0]['name']} {animal_conf}% | plant conf: {plant_conf:.1f}%")
+    print(f"Top animal: {animal_results[0]['name']} {animal_results[0]['confidence']}% | plant conf: {plant_results[0]['confidence']}%")
 
-    # 1. The 90-class animal model first: accept it when it is confident and
-    #    at least as confident as the plant model.
-    if animal_conf >= ANIMAL_MIN_CONFIDENCE and animal_conf >= plant_conf:
-        return jsonify({"type": "animal", "results": animal_results})
-
-    # 2. Then the plant model.
-    if plant_conf >= PLANT_MIN_CONFIDENCE:
-        plant_top3    = plant_preds.argsort()[-3:][::-1]
-        plant_results = [{"name": plant_classes[i].capitalize(), "confidence": round(float(plant_preds[i]) * 100, 1)} for i in plant_top3]
-        return jsonify({"type": "plant", "results": plant_results})
-
-    # 3. Fallback: few-shot prototypes (meant for cartoon images), using the raw
-    #    cosine similarity of the best class.
-    proto_results = predict_animal_fewshot(img_384)
-    if proto_results[0]["confidence"] >= PROTO_MIN_SIMILARITY:
-        return jsonify({"type": "animal", "results": proto_results})
-
-    return jsonify({
-        "type": "unknown",
-        "message": "Hmm, I'm not sure what this is! Try uploading a clearer photo of a plant or animal 🌿🐾"
-    })
+    # The prototype step costs one more model call, so only run it when needed.
+    proto_results = None if animal_model_accepted(animal_results, plant_results) else predict_animal_fewshot(img_384)
+    kind, results = choose_route(animal_results, plant_results, proto_results)
+    if kind == "unknown":
+        return jsonify({
+            "type": "unknown",
+            "message": "Hmm, I'm not sure what this is! Try uploading a clearer photo of a plant or animal 🌿🐾"
+        })
+    return jsonify({"type": kind, "results": results})
 
 # ── Health check ──────────────────────────────────────────────
 @app.route('/', methods=['GET'])

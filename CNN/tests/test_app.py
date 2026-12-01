@@ -82,3 +82,25 @@ def test_transparent_background_becomes_white_not_black(client, mode):
     assert tuple(pixels[2, 2]) == (255, 255, 255)        # transparent corner
     assert tuple(pixels[50, 50]) != (255, 255, 255)      # the shape itself is kept
     assert tuple(pixels[50, 50]) == ((255, 0, 0) if mode == "RGBA" else (60, 60, 60))
+
+
+def top(name, confidence):
+    return [{"name": name, "confidence": confidence}, {"name": "Other", "confidence": 1.0}, {"name": "Other2", "confidence": 0.5}]
+
+
+@pytest.mark.parametrize("animal, plant, proto, expected", [
+    # A confident animal model wins, whatever the other scores are.
+    (top("Lion", 99.0), top("Tulip", 40.0), None, ("animal", "Lion")),
+    # Cartoon case: a close prototype match beats a high plant score.
+    (top("Ox", 5.0), top("Peper chili", 85.0), top("Dog", 55.0), ("animal", "Dog")),
+    # A weaker prototype match does not beat a confident plant model.
+    (top("Ox", 5.0), top("Banana", 99.0), top("Squid", 47.0), ("plant", "Banana")),
+    # Weak prototype match, unsure plant model: the fallback answers.
+    (top("Ox", 5.0), top("Tulip", 40.0), top("Tiger", 46.0), ("animal", "Tiger")),
+    # Below every threshold: unknown.
+    (top("Ox", 5.0), top("Tulip", 43.0), top("Tiger", 43.0), ("unknown", None)),
+])
+def test_choose_route(client, animal, plant, proto, expected):
+    import app as model_api
+    kind, results = model_api.choose_route(animal, plant, proto)
+    assert (kind, results[0]["name"] if results else None) == expected
