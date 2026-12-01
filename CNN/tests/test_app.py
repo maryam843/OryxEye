@@ -59,3 +59,26 @@ def test_building_photo_is_unknown(client):
 
 def test_missing_image_is_rejected(client):
     assert client.post("/classify").status_code == 400
+
+
+def transparent_png(mode):
+    """A red (or dark grey) square on a fully transparent background."""
+    from PIL import ImageDraw
+    if mode == "RGBA":
+        img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+        ImageDraw.Draw(img).rectangle([30, 30, 70, 70], fill=(255, 0, 0, 255))
+    else:  # "LA": greyscale with alpha, like many clipart files
+        img = Image.new("LA", (100, 100), (0, 0))
+        ImageDraw.Draw(img).rectangle([30, 30, 70, 70], fill=(60, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("mode", ["RGBA", "LA"])
+def test_transparent_background_becomes_white_not_black(client, mode):
+    import app as model_api
+    pixels = model_api.preprocess(transparent_png(mode), size=100)[0]
+    assert tuple(pixels[2, 2]) == (255, 255, 255)        # transparent corner
+    assert tuple(pixels[50, 50]) != (255, 255, 255)      # the shape itself is kept
+    assert tuple(pixels[50, 50]) == ((255, 0, 0) if mode == "RGBA" else (60, 60, 60))

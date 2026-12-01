@@ -41,7 +41,13 @@ PROTO_MIN_SIMILARITY  = 50.0   # cosine similarity x 100 for the prototype fallb
 
 # ── Helper: preprocess image ──────────────────────────────────
 def preprocess(file_bytes, size=224):
-    img = Image.open(io.BytesIO(file_bytes)).convert('RGB').resize((size, size))
+    img = Image.open(io.BytesIO(file_bytes))
+    # Transparent images (clipart PNGs): put them on a white background first.
+    # A plain RGB conversion turns transparent areas black.
+    if img.mode in ('RGBA', 'LA', 'PA') or (img.mode == 'P' and 'transparency' in img.info):
+        img = img.convert('RGBA')
+        img = Image.alpha_composite(Image.new('RGBA', img.size, (255, 255, 255, 255)), img)
+    img = img.convert('RGB').resize((size, size))
     return np.expand_dims(np.array(img), axis=0)
 
 # ── Helper: is image cartoon? ────────────────────────────────
